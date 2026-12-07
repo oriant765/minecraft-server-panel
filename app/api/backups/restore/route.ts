@@ -11,11 +11,11 @@ export async function POST(request: Request) {
     const id = randomUUID(); await createOperation(id, "backup_restore", { backupId: body.backupId }); await recordBackup(id, body.backupId, "restore", "running");
     try {
       const backup = await restoreBackup(body.backupId);
-      await finishOperation(id, "succeeded"); await recordBackup(randomUUID(), body.backupId, "restore", "succeeded");
+      await finishOperation(id, "succeeded"); await recordBackup(id, body.backupId, "restore", "succeeded");
       return NextResponse.json({ ok: true, backup, message: "Restore started. Do not start the server until Exaroton reports that the operation has finished." });
     } catch (error) {
       const reason = error instanceof Error ? error.message : "Restore failed";
-      await finishOperation(id, "failed", reason); await recordBackup(randomUUID(), body.backupId, "restore", "failed", reason); throw error;
+      await finishOperation(id, "failed", reason); await recordBackup(id, body.backupId, "restore", "failed", reason); throw error;
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : "Restore failed";
