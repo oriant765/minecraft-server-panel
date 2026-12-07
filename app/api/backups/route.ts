@@ -15,11 +15,11 @@ export async function POST() {
     id = randomUUID(); await createOperation(id, "backup_create", {}); await recordBackup(id, null, "create", "running");
     try {
       const backup = await createBackup();
-      await finishOperation(id, "succeeded"); await recordBackup(randomUUID(), backup.id, "create", "succeeded");
+      await finishOperation(id, "succeeded"); await recordBackup(id, backup.id, "create", "succeeded");
       return NextResponse.json({ ok: true, backup });
     } catch (error) {
       const reason = error instanceof Error ? error.message : "Backup failed";
-      await finishOperation(id, "failed", reason); await recordBackup(randomUUID(), null, "create", "failed", reason); throw error;
+      await finishOperation(id, "failed", reason); await recordBackup(id, null, "create", "failed", reason); throw error;
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : "Backup creation failed";
