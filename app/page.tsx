@@ -2,11 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
-type Server = {
-  id: string; name: string; address: string; motd?: string; status: number;
-  players?: { count: number; max: number; list?: string[] };
-  software?: { name: string; version: string } | null;
-};
+type Server = { id: string; name: string; address: string; motd?: string; status: number; players?: { count: number; max: number; list?: string[] }; software?: { name: string; version: string } | null };
 type Backup = { id: string; name: string; type: string; status: string; created: number | null; size: number | null };
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
@@ -15,15 +11,9 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   if (!response.ok) throw new Error(body.error || "Request failed");
   return body as T;
 }
-const statusText: Record<number, string> = {
-  0: "Выключен", 1: "Онлайн", 2: "Запускается", 3: "Останавливается",
-  4: "Перезапускается", 5: "Сохраняется", 6: "Загружается",
-  7: "Аварийно остановлен", 8: "Ожидает", 9: "Переносится", 10: "Подготавливается"
-};
+const statusText: Record<number, string> = { 0: "Выключен", 1: "Онлайн", 2: "Запускается", 3: "Останавливается", 4: "Перезапускается", 5: "Сохраняется", 6: "Загружается", 7: "Аварийно остановлен", 8: "Ожидает", 9: "Переносится", 10: "Подготавливается" };
 
 export default function Home() {
-  const [authenticated, setAuthenticated] = useState<boolean | null>(null);
-  const [password, setPassword] = useState("");
   const [server, setServer] = useState<Server | null>(null);
   const [backups, setBackups] = useState<Backup[]>([]);
   const [backupRunning, setBackupRunning] = useState(false);
@@ -35,53 +25,19 @@ export default function Home() {
   const [error, setError] = useState("");
 
   const refresh = useCallback(async () => {
-    const results = await Promise.allSettled([
-      request<{server: Server}>("/api/server"),
-      request<{items: Backup[]; running: boolean}>("/api/backups"),
-      request<{content: string}>("/api/console")
-    ]);
+    const results = await Promise.allSettled([request<{server: Server}>("/api/server"), request<{items: Backup[]; running: boolean}>("/api/backups"), request<{content: string}>("/api/console")]);
     if (results[0].status === "fulfilled") setServer(results[0].value.server);
     else setError(results[0].reason instanceof Error ? results[0].reason.message : "Не удалось получить статус сервера");
-    if (results[1].status === "fulfilled") {
-      setBackups(results[1].value.items ?? []);
-      setBackupRunning(Boolean(results[1].value.running));
-    }
+    if (results[1].status === "fulfilled") { setBackups(results[1].value.items ?? []); setBackupRunning(Boolean(results[1].value.running)); }
     if (results[2].status === "fulfilled") setLogs(results[2].value.content || "Нет вывода консоли.");
   }, []);
 
-  useEffect(() => {
-    request<{authenticated: boolean}>("/api/auth/session")
-      .then(({authenticated: value}) => { setAuthenticated(value); if (value) void refresh(); })
-      .catch(() => setAuthenticated(false));
-  }, [refresh]);
-
-  useEffect(() => {
-    if (!authenticated) return;
-    const timer = window.setInterval(() => { void refresh(); }, 12000);
-    return () => window.clearInterval(timer);
-  }, [authenticated, refresh]);
-
-  async function login(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setError("");
-    try {
-      await request("/api/auth/login", { method: "POST", body: JSON.stringify({password}) });
-      setAuthenticated(true); setPassword(""); setMessage("Вход выполнен."); await refresh();
-    } catch (e) { setError(e instanceof Error ? e.message : "Ошибка входа"); }
-    finally { setBusy(false); }
-  }
-
-  async function logout() {
-    await request("/api/auth/logout", {method:"POST"});
-    setAuthenticated(false); setServer(null); setBackups([]); setLogs("");
-  }
+  useEffect(() => { void refresh(); const timer = window.setInterval(() => { void refresh(); }, 12000); return () => window.clearInterval(timer); }, [refresh]);
 
   async function perform(action: string, body: Record<string, unknown> = {}) {
     setBusy(true); setError(""); setMessage("");
-    try {
-      const result = await request<{message?:string}>(action, {method:"POST", body:JSON.stringify(body)});
-      setMessage(result.message || "Операция отправлена.");
-      await refresh();
-    } catch (e) { setError(e instanceof Error ? e.message : "Операция не выполнена"); }
+    try { const result = await request<{message?:string}>(action, {method:"POST", body:JSON.stringify(body)}); setMessage(result.message || "Операция отправлена."); await refresh(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Операция не выполнена"); }
     finally { setBusy(false); }
   }
 
@@ -92,25 +48,11 @@ export default function Home() {
     await perform("/api/console", {command:value});
   }
 
-  if (authenticated === null) return <main className="shell"><p className="muted">Проверка сессии…</p></main>;
-  if (!authenticated) return <main className="shell login-shell">
-    <section className="panel login-panel">
-      <p className="eyebrow">EXAROTON CONTROL</p><h1>Minecraft Server</h1>
-      <p className="muted">Войдите, чтобы управлять сервером oda67001.exaroton.me.</p>
-      <form onSubmit={login}>
-        <label className="field-label" htmlFor="password">Пароль панели</label>
-        <input id="password" type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required />
-        <button className="button primary full" disabled={busy || !password}>Войти</button>
-      </form>
-      {error && <p className="error">{error}</p>}
-    </section>
-  </main>;
-
   const online = server?.status === 1;
   return <main className="shell">
     <header className="topbar">
       <div><p className="eyebrow">EXAROTON CONTROL</p><h1>Minecraft Server</h1><p className="muted">oda67001.exaroton.me</p></div>
-      <div className="header-actions"><span className="status"><i className={online ? "online" : ""}/>{server ? statusText[server.status] ?? "Неизвестно" : "Нет связи"}</span><button className="button secondary" onClick={logout}>Выйти</button></div>
+      <div className="header-actions"><span className="status"><i className={online ? "online" : ""}/>{server ? statusText[server.status] ?? "Неизвестно" : "Нет связи"}</span></div>
     </header>
     <section className="grid">
       <article className="panel wide">
@@ -155,6 +97,6 @@ export default function Home() {
     </section>
     {message && <p className="notice">{message}</p>}
     {error && <p className="error">{error}</p>}
-    <footer>Один сервер · Защищённое серверное подключение</footer>
+    <footer>Управление сервером Exaroton</footer>
   </main>;
 }
