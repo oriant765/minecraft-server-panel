@@ -35,19 +35,18 @@ export default function Home() {
   const [error, setError] = useState("");
 
   const refresh = useCallback(async () => {
-    try {
-      const [s, b, l] = await Promise.all([
-        request<{server: Server}>("/api/server"),
-        request<{items: Backup[]; running: boolean}>("/api/backups"),
-        request<{content: string}>("/api/console")
-      ]);
-      setServer(s.server);
-      setBackups(b.items ?? []);
-      setBackupRunning(Boolean(b.running));
-      setLogs(l.content || "Нет вывода консоли.");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Не удалось обновить данные");
+    const results = await Promise.allSettled([
+      request<{server: Server}>("/api/server"),
+      request<{items: Backup[]; running: boolean}>("/api/backups"),
+      request<{content: string}>("/api/console")
+    ]);
+    if (results[0].status === "fulfilled") setServer(results[0].value.server);
+    else setError(results[0].reason instanceof Error ? results[0].reason.message : "Не удалось получить статус сервера");
+    if (results[1].status === "fulfilled") {
+      setBackups(results[1].value.items ?? []);
+      setBackupRunning(Boolean(results[1].value.running));
     }
+    if (results[2].status === "fulfilled") setLogs(results[2].value.content || "Нет вывода консоли.");
   }, []);
 
   useEffect(() => {
