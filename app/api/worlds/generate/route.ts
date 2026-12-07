@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { assertSameOrigin } from "@/lib/auth";
 
@@ -84,7 +84,7 @@ export async function POST(request: Request) {
       redirect: "manual"
     });
 
-    const responseText = await generationResponse.text();
+    await generationResponse.text();
     if (!generationResponse.ok || generationResponse.status >= 300) {
       // Do not return or log upstream response bodies; they may contain session details.
       return NextResponse.json({
