@@ -23,6 +23,9 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [browserState, setBrowserState] = useState("not_checked");
+  const [browserDetail, setBrowserDetail] = useState("Вход в Exaroton ещё не проверялся.");
+  const [browserBusy, setBrowserBusy] = useState(false);
 
   const refresh = useCallback(async () => {
     const results = await Promise.allSettled([request<{server: Server}>("/api/server"), request<{items: Backup[]; running: boolean}>("/api/backups"), request<{content: string}>("/api/console")]);
@@ -39,6 +42,16 @@ export default function Home() {
     try { const result = await request<{message?:string}>(action, {method:"POST", body:JSON.stringify(body)}); setMessage(result.message || "Операция отправлена."); await refresh(); }
     catch (e) { setError(e instanceof Error ? e.message : "Операция не выполнена"); }
     finally { setBusy(false); }
+  }
+
+  async function checkExarotonLogin() {
+    setBrowserBusy(true); setError(""); setMessage("");
+    try {
+      const result = await request<{state:string;detail:string}>("/api/exaroton-browser/login", {method:"POST"});
+      setBrowserState(result.state); setBrowserDetail(result.detail);
+    } catch (e) {
+      setBrowserState("error"); setBrowserDetail(e instanceof Error ? e.message : "Не удалось проверить вход");
+    } finally { setBrowserBusy(false); }
   }
 
   async function submitCommand(event: FormEvent) {
