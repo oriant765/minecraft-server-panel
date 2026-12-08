@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { assertSameOrigin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
-export const runtime = "nodejs";\n
+export const runtime = "nodejs";
+
 
 export async function POST() {
   try {
