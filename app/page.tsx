@@ -24,7 +24,7 @@ const TEST_SERVER_ID = "w7JWUlYg9Luu5cCW";
 const stateLabels: Record<string, string> = {
   idle: "Ожидает проверки",
   logging_in: "Выполняется вход…",
-  connected: "Вход подтверждён",
+  connected: "Вход подтверждён",\n  generating: "Создаётся новый мир…",\n  generation_failed: "Ошибка генерации мира",
   login_failed: "Вход не подтверждён",
   needs_human: "Требуется действие пользователя",
   error: "Ошибка",
@@ -96,7 +96,19 @@ export default function Home() {
     try {
       const result = await request<WorkerStatus & { hardcore?: boolean; seed?: string }>("/api/exaroton-browser/generate", { method: "POST" });
       setWorker(result);
-      setMessage(result.detail || "Генерация завершена");
+      for (let attempt = 0; attempt < 120; attempt += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 3000));
+        const status = await request<WorkerStatus>("/api/exaroton-browser/status");
+        setWorker(status);
+        if (status.state === "generation_failed" || status.state === "needs_human" || status.state === "error") {
+          throw new Error(status.detail || "Не удалось создать мир");
+        }
+        if (status.state === "connected" && status.lastGenerationAt) {
+          setMessage(status.detail || "Генерация завершена");
+          return;
+        }
+      }
+      throw new Error("Операция выполняется дольше ожидаемого. Проверьте статус Worker.");
     } catch (e) {
       const reason = e instanceof Error ? e.message : "Не удалось создать мир";
       setError(reason);
