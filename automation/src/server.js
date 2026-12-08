@@ -186,19 +186,18 @@ async function runWorldGeneration() {
     if (!(await hardcore.isChecked())) throw new Error("Не удалось подтвердить включённый Hardcore");
     await assertTestServer();
 
-    // The Worlds page may keep its original Generate button in the DOM
-    // while the generation dialog is open. Count only visible exact matches;
-    // if more than one is visible, fail closed rather than guessing.
-    const generateButtons = page.getByRole("button", { name: /^generate$/i });
-    const visibleGenerateButtons = [];
-    for (let i = 0; i < await generateButtons.count(); i++) {
-      const candidate = generateButtons.nth(i);
-      if (await candidate.isVisible()) visibleGenerateButtons.push(candidate);
+    // Scope the destructive confirmation to the active generation form.
+    // The Worlds page itself can retain a second visible Generate button.
+    // Never choose between page-level buttons by position or visibility alone.
+    const generationForm = hardcore.locator("xpath=ancestor::form[1]");
+    if (await generationForm.count() !== 1) {
+      throw new Error("Не удалось однозначно определить форму генерации по полю Hardcore; генерация отменена");
     }
-    if (visibleGenerateButtons.length !== 1) {
-      throw new Error(`Кнопка подтверждения Generate неоднозначна: видимых кнопок найдено ${visibleGenerateButtons.length}; генерация отменена`);
+    const confirmGenerate = generationForm.getByRole("button", { name: /^generate$/i });
+    if (await confirmGenerate.count() !== 1 || !(await confirmGenerate.isVisible())) {
+      throw new Error("В форме генерации не найдена ровно одна видимая кнопка подтверждения Generate; генерация отменена");
     }
-    await visibleGenerateButtons[0].click();
+    await confirmGenerate.click();
     await page.waitForTimeout(1500);
     await page.goto(TEST_SERVER_URL, { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(700);
