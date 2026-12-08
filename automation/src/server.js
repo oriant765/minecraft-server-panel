@@ -186,11 +186,19 @@ async function runWorldGeneration() {
     if (!(await hardcore.isChecked())) throw new Error("Не удалось подтвердить включённый Hardcore");
     await assertTestServer();
 
-    const submitGenerate = page.getByRole("button", { name: /^generate$/i });
-    if (await submitGenerate.count() !== 1 || !(await submitGenerate.isVisible())) {
-      throw new Error("Кнопка подтверждения Generate неоднозначна; генерация отменена");
+    // The Worlds page may keep its original Generate button in the DOM
+    // while the generation dialog is open. Count only visible exact matches;
+    // if more than one is visible, fail closed rather than guessing.
+    const generateButtons = page.getByRole("button", { name: /^generate$/i });
+    const visibleGenerateButtons = [];
+    for (let i = 0; i < await generateButtons.count(); i++) {
+      const candidate = generateButtons.nth(i);
+      if (await candidate.isVisible()) visibleGenerateButtons.push(candidate);
     }
-    await submitGenerate.click();
+    if (visibleGenerateButtons.length !== 1) {
+      throw new Error(`Кнопка подтверждения Generate неоднозначна: видимых кнопок найдено ${visibleGenerateButtons.length}; генерация отменена`);
+    }
+    await visibleGenerateButtons[0].click();
     await page.waitForTimeout(1500);
     await page.goto(TEST_SERVER_URL, { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(700);
