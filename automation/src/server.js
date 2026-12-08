@@ -148,6 +148,10 @@ async function runWorldGeneration() {
       }
     }
     await assertTestServer();
+    const confirmedOffline = page.getByRole("button", { name: /^start$/i });
+    if (await confirmedOffline.count() !== 1 || !(await confirmedOffline.isVisible())) {
+      throw new Error("Не удалось подтвердить, что тестовый сервер остановлен. Генерация отменена.");
+    }
 
     const worldsLink = page.getByRole("link", { name: /^worlds?$/i });
     if (await worldsLink.count() !== 1) throw new Error("Не удалось однозначно найти раздел Worlds тестового сервера");
@@ -176,6 +180,8 @@ async function runWorldGeneration() {
     }
     await submitGenerate.click();
     await page.waitForTimeout(1500);
+    await page.goto(TEST_SERVER_URL, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(700);
     await assertTestServer();
 
     const startButton = page.getByRole("button", { name: /^start$/i });
