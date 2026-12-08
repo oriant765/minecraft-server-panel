@@ -49,11 +49,12 @@ export async function requireAuth() {
   if (!(await isAuthenticated())) throw new Error("UNAUTHORIZED");
 }
 
-export async function assertSameOrigin() {
+export async function assertSameOrigin(options: { allowMissingOrigin?: boolean } = {}) {
   const h = await headers();
   const origin = h.get("origin");
   const forwardedHost = h.get("x-forwarded-host");
   const requestHost = h.get("host");
+  if (!origin && options.allowMissingOrigin) return;
   if (!origin || (!forwardedHost && !requestHost)) throw new Error("BAD_ORIGIN");
 
   let originUrl: URL;
