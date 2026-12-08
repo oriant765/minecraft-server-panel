@@ -26,7 +26,7 @@ function authorized(req, res, next) {
   next();
 }
 function publicStatus() {
-  return { state, detail, serverId: TEST_SERVER_ID, lastCheckedAt, lastGenerationAt };
+  return { state, detail, serverId: TEST_SERVER_ID, lastCheckedAt, lastGenerationAt, generationInProgress };
 }
 async function closeBrowser() {
   try { await context?.close(); } catch {}
@@ -126,9 +126,7 @@ app.post("/login", authorized, async (_req, res) => {
  * No confirmation dialog is shown: a direct POST to this protected route
  * generates a fresh Java Hardcore world and starts the test server.
  */
-app.post("/generate", authorized, async (_req, res) => {
-  if (generationInProgress || state === "logging_in") return res.status(409).json({ error: "Другая операция уже выполняется" });
-  generationInProgress = true;
+async function runWorldGeneration() {
   try {
     if (!page || !browser?.isConnected() || page.isClosed()) await loginToTestServer();
     await page.goto(TEST_SERVER_URL, { waitUntil: "domcontentloaded" });
@@ -151,7 +149,6 @@ app.post("/generate", authorized, async (_req, res) => {
     }
     await assertTestServer();
 
-    // Navigate through the server's own Worlds navigation; do not guess another server URL.
     const worldsLink = page.getByRole("link", { name: /^worlds?$/i });
     if (await worldsLink.count() !== 1) throw new Error("Не удалось однозначно найти раздел Worlds тестового сервера");
     await worldsLink.click();
@@ -170,7 +167,6 @@ app.post("/generate", authorized, async (_req, res) => {
     const seed = page.getByLabel(/seed/i);
     if (await seed.count() > 1) throw new Error("Найдено несколько полей Seed; генерация отменена");
     if (await seed.count() === 1) await seed.fill("");
-
     if (!(await hardcore.isChecked())) throw new Error("Не удалось подтвердить включённый Hardcore");
     await assertTestServer();
 
@@ -182,7 +178,6 @@ app.post("/generate", authorized, async (_req, res) => {
     await page.waitForTimeout(1500);
     await assertTestServer();
 
-    // Exaroton applies the queued world on the next server start.
     const startButton = page.getByRole("button", { name: /^start$/i });
     if (await startButton.count() !== 1 || !(await startButton.isVisible())) {
       throw new Error("Новый мир поставлен в очередь, но безопасно подтвердить кнопку Start не удалось. Сервер оставлен без запуска.");
@@ -194,21 +189,27 @@ app.post("/generate", authorized, async (_req, res) => {
       if (await confirmStart.count() !== 1) throw new Error("Не удалось однозначно подтвердить запуск тестового сервера");
       await confirmStart.click();
     }
-    const stopAfterStart = page.getByRole("button", { name: /^stop$/i });
-    await stopAfterStart.waitFor({ state: "visible", timeout: 90000 });
+    await page.getByRole("button", { name: /^stop$/i }).waitFor({ state: "visible", timeout: 90000 });
 
     state = "connected";
     detail = "Новый мир Java Hardcore создан; тестовый сервер запущен";
     lastGenerationAt = new Date().toISOString();
     lastCheckedAt = lastGenerationAt;
-    return res.json({ ...publicStatus(), hardcore: true, seed: "random" });
   } catch (error) {
     state = state === "needs_human" ? state : "generation_failed";
     detail = error instanceof Error ? error.message : "World generation failed";
-    return res.status(502).json({ error: detail, ...publicStatus() });
   } finally {
     generationInProgress = false;
   }
+}
+
+app.post("/generate", authorized, (_req, res) => {
+  if (generationInProgress || state === "logging_in") return res.status(409).json({ error: "Другая операция уже выполняется" });
+  generationInProgress = true;
+  state = "generating";
+  detail = "Подготовка нового мира Java Hardcore на тестовом сервере";
+  res.status(202).json(publicStatus());
+  void runWorldGeneration();
 });
 
 app.post("/logout", authorized, async (_req, res) => {
