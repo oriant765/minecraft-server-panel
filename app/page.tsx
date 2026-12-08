@@ -24,7 +24,9 @@ const TEST_SERVER_ID = "w7JWUlYg9Luu5cCW";
 const stateLabels: Record<string, string> = {
   idle: "Ожидает проверки",
   logging_in: "Выполняется вход…",
-  connected: "Вход подтверждён",\n  generating: "Создаётся новый мир…",\n  generation_failed: "Ошибка генерации мира",
+  connected: "Вход подтверждён",
+  generating: "Создаётся новый мир…",
+  generation_failed: "Ошибка генерации мира",
   login_failed: "Вход не подтверждён",
   needs_human: "Требуется действие пользователя",
   error: "Ошибка",
