@@ -1,115 +1,127 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-type Server = { id: string; name: string; address: string; motd?: string; status: number; players?: { count: number; max: number; list?: string[] }; software?: { name: string; version: string } | null };
-type Backup = { id: string; name: string; type: string; status: string; created: number | null; size: number | null };
+type WorkerStatus = {
+  state?: string;
+  detail?: string;
+  serverId?: string;
+  lastCheckedAt?: string | null;
+};
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...init?.headers }, cache: "no-store" });
-  const body = await response.json();
+  const response = await fetch(url, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...init?.headers },
+    cache: "no-store"
+  });
+  const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.error || "Request failed");
   return body as T;
 }
-const statusText: Record<number, string> = { 0: "Выключен", 1: "Онлайн", 2: "Запускается", 3: "Останавливается", 4: "Перезапускается", 5: "Сохраняется", 6: "Загружается", 7: "Аварийно остановлен", 8: "Ожидает", 9: "Переносится", 10: "Подготавливается" };
+
+const TEST_SERVER_ID = "w7JWUlYg9Luu5cCW";
+const stateLabels: Record<string, string> = {
+  idle: "Ожидает проверки",
+  logging_in: "Выполняется вход…",
+  connected: "Вход подтверждён",
+  login_failed: "Вход не подтверждён",
+  needs_human: "Требуется действие пользователя",
+  error: "Ошибка",
+  not_configured: "Не настроен"
+};
 
 export default function Home() {
-  const [server, setServer] = useState<Server | null>(null);
-  const [backups, setBackups] = useState<Backup[]>([]);
-  const [backupRunning, setBackupRunning] = useState(false);
-  const [selectedBackup, setSelectedBackup] = useState("");
-  const [logs, setLogs] = useState("Консоль загружается…");
-  const [command, setCommand] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
+  const [worker, setWorker] = useState<WorkerStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loginBusy, setLoginBusy] = useState(false);
   const [error, setError] = useState("");
-  const [browserState, setBrowserState] = useState("not_checked");
-  const [browserDetail, setBrowserDetail] = useState("Вход в Exaroton ещё не проверялся.");
-  const [browserBusy, setBrowserBusy] = useState(false);
+  const [message, setMessage] = useState("");
 
   const refresh = useCallback(async () => {
-    const results = await Promise.allSettled([request<{server: Server}>("/api/server"), request<{items: Backup[]; running: boolean}>("/api/backups"), request<{content: string}>("/api/console")]);
-    if (results[0].status === "fulfilled") setServer(results[0].value.server);
-    else setError(results[0].reason instanceof Error ? results[0].reason.message : "Не удалось получить статус сервера");
-    if (results[1].status === "fulfilled") { setBackups(results[1].value.items ?? []); setBackupRunning(Boolean(results[1].value.running)); }
-    if (results[2].status === "fulfilled") setLogs(results[2].value.content || "Нет вывода консоли.");
+    try {
+      const status = await request<WorkerStatus>("/api/exaroton-browser/status");
+      setWorker(status);
+      setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось связаться с Playwright Worker");
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  useEffect(() => { void refresh(); const timer = window.setInterval(() => { void refresh(); }, 12000); return () => window.clearInterval(timer); }, [refresh]);
+  useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 10000);
+    return () => window.clearInterval(timer);
+  }, [refresh]);
 
-  async function perform(action: string, body: Record<string, unknown> = {}) {
-    setBusy(true); setError(""); setMessage("");
-    try { const result = await request<{message?:string}>(action, {method:"POST", body:JSON.stringify(body)}); setMessage(result.message || "Операция отправлена."); await refresh(); }
-    catch (e) { setError(e instanceof Error ? e.message : "Операция не выполнена"); }
-    finally { setBusy(false); }
-  }
-
-  async function checkExarotonLogin() {
-    setBrowserBusy(true); setError(""); setMessage("");
+  async function checkLogin() {
+    setLoginBusy(true);
+    setError("");
+    setMessage("");
     try {
-      const result = await request<{state:string;detail:string}>("/api/exaroton-browser/login", {method:"POST"});
-      setBrowserState(result.state); setBrowserDetail(result.detail);
+      const result = await request<WorkerStatus>("/api/exaroton-browser/login", { method: "POST" });
+      setWorker(result);
+      setMessage(result.detail || "Проверка завершена");
     } catch (e) {
-      setBrowserState("error"); setBrowserDetail(e instanceof Error ? e.message : "Не удалось проверить вход");
-    } finally { setBrowserBusy(false); }
+      const reason = e instanceof Error ? e.message : "Не удалось проверить вход";
+      setError(reason);
+      await refresh();
+    } finally {
+      setLoginBusy(false);
+    }
   }
 
-  async function submitCommand(event: FormEvent) {
-    event.preventDefault();
-    if (!command.trim()) return;
-    const value = command.trim(); setCommand("");
-    await perform("/api/console", {command:value});
-  }
+  const connected = worker?.state === "connected";
+  const workerReady = Boolean(worker && !["not_configured"].includes(worker.state || ""));
 
-  const online = server?.status === 1;
-  return <main className="shell">
-    <header className="topbar">
-      <div><p className="eyebrow">EXAROTON CONTROL</p><h1>Minecraft Server</h1><p className="muted">oda67001.exaroton.me</p></div>
-      <div className="header-actions"><span className="status"><i className={online ? "online" : ""}/>{server ? statusText[server.status] ?? "Неизвестно" : "Нет связи"}</span></div>
-    </header>
-    <section className="grid">
-      <article className="panel wide">
-        <div className="section-heading"><div><p className="eyebrow">СЕРВЕР</p><h2>{server?.name ?? "Подключение…"}</h2></div><span className="server-icon">M</span></div>
-        <div className="actions">
-          <button className="button primary" disabled={busy || !server || ![0,7].includes(server.status)} onClick={()=>void perform("/api/server/action",{action:"start"})}>Запустить</button>
-          <button className="button danger" disabled={busy || !server || server.status !== 1} onClick={()=>void perform("/api/server/action",{action:"stop"})}>Остановить</button>
-          <button className="button secondary" disabled={busy} onClick={()=>void refresh()}>Обновить</button>
+  return (
+    <main className="shell">
+      <header className="topbar">
+        <div>
+          <p className="eyebrow">EXAROTON TEST ENVIRONMENT</p>
+          <h1>Проверка Playwright</h1>
+          <p className="muted">Изолированная тестовая панель · основной сервер не используется</p>
         </div>
-        <div className="stats">
-          <div><span className="muted">Игроки онлайн</span><strong>{server?.players ? `${server.players.count} / ${server.players.max}` : "—"}</strong></div>
-          <div><span className="muted">Версия</span><strong>{server?.software ? `${server.software.name} ${server.software.version}` : "—"}</strong></div>
-          <div><span className="muted">Адрес</span><strong>oda67001.exaroton.me</strong></div>
+        <div className="header-actions">
+          <span className="status"><i className={connected ? "online" : ""} />{connected ? "Авторизован" : "Тестовый режим"}</span>
         </div>
-      </article>
-      <article className="panel">
-        <p className="eyebrow">РЕЗЕРВНЫЕ КОПИИ</p><h2>Backups</h2>
-        <p className="muted">{backupRunning ? "Сейчас выполняется операция с резервной копией." : "Создание и восстановление резервных копий."}</p>
-        <div className="actions"><button className="button primary" disabled={busy || backupRunning} onClick={()=>void perform("/api/backups")}>Создать копию</button></div>
-        <label className="field-label" htmlFor="backup">Выбрать копию для восстановления</label>
-        <select id="backup" value={selectedBackup} onChange={e=>setSelectedBackup(e.target.value)}>
-          <option value="">Выберите резервную копию</option>
-          {backups.map(b=><option key={b.id} value={b.id}>{b.name} · {b.status} · {b.created ? new Date(b.created*1000).toLocaleString() : "дата неизвестна"}</option>)}
-        </select>
-        <button className="button secondary full" disabled={busy || backupRunning || !selectedBackup || !server || ![0,7].includes(server.status)} onClick={()=>{if(window.confirm("Восстановление заменит текущие файлы сервера. Продолжить?")) void perform("/api/backups/restore",{backupId:selectedBackup});}}>Восстановить выбранную копию</button>
-        <p className="hint">После запуска восстановления не включайте сервер, пока Exaroton не завершит операцию.</p>
-      </article>
-      <article className="panel warning">
-        <p className="eyebrow">ОПАСНАЯ ОПЕРАЦИЯ</p><h2>Пересоздать миры</h2>
-        <p className="muted">Полное удаление миров и данных игроков с генерацией новых миров и seed.</p>
-        <button className="button danger full" disabled>Пока недоступно</button>
-        <p className="hint">Не включаю удаление, пока не проверена безопасная работа с файловой системой Exaroton и процедура восстановления.</p>
-      </article>
-      <article className="panel wide">
-        <div className="section-heading"><div><p className="eyebrow">SERVER CONSOLE</p><h2>Консоль</h2></div><span className="muted">Обновление примерно каждые 12 секунд</span></div>
-        <pre className="console">{logs}</pre>
-        <form className="command-row" onSubmit={submitCommand}>
-          <input value={command} onChange={e=>setCommand(e.target.value)} placeholder="Введите команду сервера…" aria-label="Команда сервера"/>
-          <button className="button primary" disabled={busy || !command.trim()}>Отправить</button>
-        </form>
-      </article>
-    </section>
-    {message && <p className="notice">{message}</p>}
-    {error && <p className="error">{error}</p>}
-    <footer>Управление сервером Exaroton</footer>
-  </main>;
+      </header>
+
+      <section className="grid">
+        <article className="panel wide">
+          <p className="eyebrow">ЦЕЛЕВОЙ СЕРВЕР EXAROTON</p>
+          <h2>Тестовый сервер</h2>
+          <p className="muted">ID сервера: <strong>{TEST_SERVER_ID}</strong></p>
+          <p className="hint">Эта сборка намеренно не обращается к API управления Minecraft-серверами, резервным копиям или консоли. Она проверяет только вход тестового аккаунта через Playwright и доступ к указанному тестовому серверу.</p>
+          <div className="actions">
+            <a className="button secondary" href={`https://exaroton.com/servers/${TEST_SERVER_ID}/`} target="_blank" rel="noreferrer">Открыть тестовый сервер Exaroton</a>
+          </div>
+        </article>
+
+        <article className="panel">
+          <p className="eyebrow">PLAYWRIGHT WORKER</p>
+          <h2>{loading ? "Проверяем…" : workerReady ? "Доступен" : "Нет данных"}</h2>
+          <p className="muted">Состояние: <strong>{stateLabels[worker?.state || ""] || worker?.state || "Неизвестно"}</strong></p>
+          <p className="hint">{worker?.detail || (error ? "Worker пока не ответил." : "Ожидание ответа обработчика.")}</p>
+          <button className="button secondary full" disabled={loading} onClick={() => void refresh()}>Обновить статус</button>
+        </article>
+
+        <article className="panel">
+          <p className="eyebrow">ПРОВЕРКА АВТОРИЗАЦИИ</p>
+          <h2>{connected ? "Доступ подтверждён" : "Вход в Exaroton"}</h2>
+          <p className="muted">Worker выполнит вход с учётными данными, заданными в Railway, и проверит открытие именно тестового сервера.</p>
+          <button className="button primary full" disabled={loginBusy || !workerReady} onClick={() => void checkLogin()}>
+            {loginBusy ? "Проверяем вход…" : "Проверить вход в Exaroton"}
+          </button>
+          {worker?.lastCheckedAt && <p className="hint">Последняя успешная проверка: {new Date(worker.lastCheckedAt).toLocaleString()}</p>}
+        </article>
+      </section>
+
+      {message && <p className="notice">{message}</p>}
+      {error && <p className="error">{error}</p>}
+      <footer>Изолированная проверка Exaroton · без операций с мирами и файлами</footer>
+    </main>
+  );
 }
