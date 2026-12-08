@@ -140,8 +140,12 @@ app.post("/generate", authorized, async (_req, res) => {
     if (await stopButton.count()) {
       if (await stopButton.first().isVisible()) {
         await stopButton.first().click();
-        const confirmStop = page.getByRole("button", { name: /^(stop|yes|confirm)$/i });
-        if (await confirmStop.count() === 1 && await confirmStop.first().isVisible()) await confirmStop.first().click();
+        const stopDialog = page.getByRole("dialog");
+        if (await stopDialog.count() === 1) {
+          const confirmStop = stopDialog.getByRole("button", { name: /^(stop|yes|confirm)$/i });
+          if (await confirmStop.count() !== 1) throw new Error("Не удалось однозначно подтвердить остановку тестового сервера");
+          await confirmStop.click();
+        }
         await page.getByRole("button", { name: /^start$/i }).waitFor({ state: "visible", timeout: 60000 });
       }
     }
@@ -184,6 +188,12 @@ app.post("/generate", authorized, async (_req, res) => {
       throw new Error("Новый мир поставлен в очередь, но безопасно подтвердить кнопку Start не удалось. Сервер оставлен без запуска.");
     }
     await startButton.click();
+    const startDialog = page.getByRole("dialog");
+    if (await startDialog.count() === 1) {
+      const confirmStart = startDialog.getByRole("button", { name: /^start$/i });
+      if (await confirmStart.count() !== 1) throw new Error("Не удалось однозначно подтвердить запуск тестового сервера");
+      await confirmStart.click();
+    }
     const stopAfterStart = page.getByRole("button", { name: /^stop$/i });
     await stopAfterStart.waitFor({ state: "visible", timeout: 90000 });
 
