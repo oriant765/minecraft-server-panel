@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    await assertSameOrigin();
+    await assertSameOrigin({ allowMissingOrigin: true });
     const base = process.env.EXAROTON_BROWSER_WORKER_URL;
     const key = process.env.EXAROTON_BROWSER_WORKER_KEY;
     if (!base || !key) return NextResponse.json({ state: "not_configured", detail: "Браузерный сервис ещё не подключён" });
