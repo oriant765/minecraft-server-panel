@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/playwright:v1.51.0-noble
+FROM mcr.microsoft.com/playwright:v1.65.2-noble
 WORKDIR /app
 COPY automation/package.json ./package.json
 RUN npm install --omit=dev
