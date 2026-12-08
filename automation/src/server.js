@@ -164,38 +164,29 @@ async function runWorldGeneration() {
     if (await generateEntry.count() !== 1) throw new Error("Не удалось однозначно найти кнопку Generate на странице Worlds");
     await generateEntry.click();
 
-    // Exaroton UI may be localized (e.g. "Хардкор") and its custom toggle
-    // is not always associated with an accessible label. Prefer the stable
-    // form field name shown by the page (hardcore=true), then fall back to
-    // localized accessible labels. Never click an ambiguous control.
-    let hardcore = page.locator('input[name="hardcore"]');
-    let hardcoreCount = await hardcore.count();
-    if (hardcoreCount !== 1) {
-      hardcore = page.getByLabel(/hardcore|хардкор/i);
-      hardcoreCount = await hardcore.count();
+    // Exaroton renders the generator as a custom DIALOG, not an HTML FORM.
+    // The diagnostic confirmed that the dialog exposes serialized settings
+    // as text (hardcore=true, level-seed=) and contains its own Generate button.
+    // Scope every validation and the destructive click to that exact dialog.
+    const generationDialog = page.locator("dialog");
+    if (await generationDialog.count() !== 1 || !(await generationDialog.isVisible())) {
+      throw new Error("Не удалось однозначно определить единственное видимое окно генерации; генерация отменена");
     }
-    if (hardcoreCount !== 1) {
-      throw new Error(`Не найден единственный переключатель Hardcore (поле hardcore или подпись Hardcore/Хардкор); найдено: ${hardcoreCount}. Генерация отменена.`);
+    const dialogText = (await generationDialog.innerText()).replace(/\\s+/g, " ");
+    if (!/\\bhardcore\\s*=\\s*true\\b/i.test(dialogText)) {
+      throw new Error("В окне генерации не подтверждено hardcore=true; генерация отменена");
     }
-    if (!(await hardcore.isChecked())) await hardcore.check();
-    if (!(await hardcore.isChecked())) throw new Error("Не удалось подтвердить включённый Hardcore");
-
-    const seed = page.getByLabel(/seed/i);
-    if (await seed.count() > 1) throw new Error("Найдено несколько полей Seed; генерация отменена");
-    if (await seed.count() === 1) await seed.fill("");
-    if (!(await hardcore.isChecked())) throw new Error("Не удалось подтвердить включённый Hardcore");
+    if (!/\\blevel-seed\\s*=\\s*(?=\\s|$)/i.test(dialogText)) {
+      throw new Error("Seed не пустой или не удалось подтвердить случайный seed; генерация отменена");
+    }
+    if (!/\\blevel-type\\s*=\\s*minecraft:normal\\b/i.test(dialogText)) {
+      throw new Error("Не подтверждён ожидаемый тип мира Minecraft Java; генерация отменена");
+    }
     await assertTestServer();
 
-    // Scope the destructive confirmation to the active generation form.
-    // The Worlds page itself can retain a second visible Generate button.
-    // Never choose between page-level buttons by position or visibility alone.
-    const generationForm = hardcore.locator("xpath=ancestor::form[1]");
-    if (await generationForm.count() !== 1) {
-      throw new Error("Не удалось однозначно определить форму генерации по полю Hardcore; генерация отменена");
-    }
-    const confirmGenerate = generationForm.getByRole("button", { name: /^generate$/i });
-    if (await confirmGenerate.count() !== 1 || !(await confirmGenerate.isVisible())) {
-      throw new Error("В форме генерации не найдена ровно одна видимая кнопка подтверждения Generate; генерация отменена");
+    const confirmGenerate = generationDialog.getByRole("button", { name: /^generate$/i });
+    if (await confirmGenerate.count() !== 1 || !(await confirmGenerate.isVisible()) || await confirmGenerate.isDisabled()) {
+      throw new Error("В окне генерации не найдена ровно одна доступная кнопка Generate; генерация отменена");
     }
     await confirmGenerate.click();
     await page.waitForTimeout(1500);
