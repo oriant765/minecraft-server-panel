@@ -234,7 +234,13 @@ app.post("/inspect-generation-form", authorized, async (_req, res) => {
     return res.status(409).json({ error: "Другая операция уже выполняется" });
   }
   try {
-    if (!page || !browser?.isConnected() || page.isClosed()) await loginToTestServer();
+    if (!page || !browser?.isConnected() || page.isClosed()) {
+      return res.status(409).json({
+        error: "Нет активной браузерной сессии. Сначала выполните «Проверить вход в Exaroton» в тестовой панели.",
+        serverId: TEST_SERVER_ID,
+        submitted: false
+      });
+    }
     await page.goto(TEST_SERVER_URL, { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(800);
     await assertTestServer();
