@@ -40,6 +40,8 @@ export default function Home() {
   const [loginBusy, setLoginBusy] = useState(false);
   const [statusBusy, setStatusBusy] = useState(false);
   const [generateBusy, setGenerateBusy] = useState(false);
+  const [inspectBusy, setInspectBusy] = useState(false);
+  const [diagnostic, setDiagnostic] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -89,6 +91,27 @@ export default function Home() {
       await refresh();
     } finally {
       setLoginBusy(false);
+    }
+  }
+
+  async function inspectGenerationForm() {
+    setInspectBusy(true);
+    setError("");
+    setMessage("");
+    setDiagnostic("");
+    try {
+      const result = await request<{ ok?: boolean; diagnostic?: unknown; error?: string; submitted?: boolean }>(
+        "/api/exaroton-browser/inspect",
+        { method: "POST" }
+      );
+      setDiagnostic(JSON.stringify(result.diagnostic ?? result, null, 2));
+      setMessage("Диагностика формы завершена. Кнопка подтверждения не нажималась, мир не изменялся.");
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : "Не удалось проверить форму генерации";
+      setError(reason);
+      await refresh();
+    } finally {
+      setInspectBusy(false);
     }
   }
 
@@ -163,6 +186,13 @@ export default function Home() {
           <button className="button primary full" disabled={loginBusy || generateBusy || !workerReady} onClick={() => void checkLogin()}>
             {loginBusy ? "Проверяем вход…" : "Проверить вход в Exaroton"}
           </button>
+          <div className="divider" />
+          <p className="eyebrow">ДИАГНОСТИКА ФОРМЫ</p>
+          <p className="hint">Безопасно откроет форму генерации на тестовом сервере и прочитает структуру поля Hardcore и кнопок. Ничего не подтверждает и не меняет мир.</p>
+          <button className="button secondary full" disabled={inspectBusy || loginBusy || generateBusy || !connected} onClick={() => void inspectGenerationForm()}>
+            {inspectBusy ? "Проверяем форму…" : "Проверить форму генерации"}
+          </button>
+          {diagnostic && <pre className="hint" style={{ whiteSpace: "pre-wrap", overflowX: "auto", maxHeight: 360 }}>{diagnostic}</pre>}
           <div className="divider" />
           <p className="eyebrow">МИР JAVA HARDCORE</p>
           <p className="hint">Создаст новый мир со случайным seed, включит Hardcore и запустит тестовый сервер. Текущий мир тестового сервера будет заменён. Дополнительного подтверждения не будет.</p>
