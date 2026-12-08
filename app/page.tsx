@@ -7,6 +7,7 @@ type WorkerStatus = {
   detail?: string;
   serverId?: string;
   lastCheckedAt?: string | null;
+  lastGenerationAt?: string | null;
 };
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
