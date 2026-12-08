@@ -35,7 +35,8 @@ export default function Home() {
   const [worker, setWorker] = useState<WorkerStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [loginBusy, setLoginBusy] = useState(false);
-  const [statusBusy, setStatusBusy] = useState(false);\n  const [generateBusy, setGenerateBusy] = useState(false);
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [generateBusy, setGenerateBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -88,7 +89,24 @@ export default function Home() {
     }
   }
 
-  async function generateWorld() {\n    setGenerateBusy(true);\n    setError("");\n    setMessage("");\n    try {\n      const result = await request<WorkerStatus & { hardcore?: boolean; seed?: string }>("/api/exaroton-browser/generate", { method: "POST" });\n      setWorker(result);\n      setMessage(result.detail || "Генерация завершена");\n    } catch (e) {\n      const reason = e instanceof Error ? e.message : "Не удалось создать мир";\n      setError(reason);\n      await refresh();\n    } finally {\n      setGenerateBusy(false);\n    }\n  }\n\n  const connected = worker?.state === "connected";
+  async function generateWorld() {
+    setGenerateBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const result = await request<WorkerStatus & { hardcore?: boolean; seed?: string }>("/api/exaroton-browser/generate", { method: "POST" });
+      setWorker(result);
+      setMessage(result.detail || "Генерация завершена");
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : "Не удалось создать мир";
+      setError(reason);
+      await refresh();
+    } finally {
+      setGenerateBusy(false);
+    }
+  }
+
+  const connected = worker?.state === "connected";
   const workerReady = Boolean(worker && !["not_configured"].includes(worker.state || ""));
 
   return (
@@ -127,8 +145,14 @@ export default function Home() {
           <p className="eyebrow">ПРОВЕРКА АВТОРИЗАЦИИ</p>
           <h2>{connected ? "Доступ подтверждён" : "Вход в Exaroton"}</h2>
           <p className="muted">Worker выполнит вход с учётными данными, заданными в Railway, и проверит открытие именно тестового сервера.</p>
-          <button className="button primary full" disabled={loginBusy || !workerReady} onClick={() => void checkLogin()}>
+          <button className="button primary full" disabled={loginBusy || generateBusy || !workerReady} onClick={() => void checkLogin()}>
             {loginBusy ? "Проверяем вход…" : "Проверить вход в Exaroton"}
+          </button>
+          <div className="divider" />
+          <p className="eyebrow">МИР JAVA HARDCORE</p>
+          <p className="hint">Создаст новый мир со случайным seed, включит Hardcore и запустит тестовый сервер. Текущий мир тестового сервера будет заменён. Дополнительного подтверждения не будет.</p>
+          <button className="button primary full" disabled={generateBusy || loginBusy || !connected} onClick={() => void generateWorld()}>
+            {generateBusy ? "Создаём мир и запускаем сервер…" : "Создать новый Hardcore-мир"}
           </button>
           {worker?.lastCheckedAt && <p className="hint">Последняя успешная проверка: {new Date(worker.lastCheckedAt).toLocaleString()}</p>}
         </article>
@@ -136,7 +160,7 @@ export default function Home() {
 
       {message && <p className="notice">{message}</p>}
       {error && <p className="error">{error}</p>}
-      <footer>Изолированная проверка Exaroton · без операций с мирами и файлами</footer>
+      <footer>Изолированная тестовая панель Exaroton · операции только с тестовым миром</footer>
     </main>
   );
 }
