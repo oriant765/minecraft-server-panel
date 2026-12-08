@@ -52,8 +52,29 @@ export async function requireAuth() {
 export async function assertSameOrigin() {
   const h = await headers();
   const origin = h.get("origin");
-  const host = h.get("x-forwarded-host") ?? h.get("host");
-  if (!origin || !host) throw new Error("BAD_ORIGIN");
-  const parsed = new URL(origin);
-  if (parsed.host !== host) throw new Error("BAD_ORIGIN");
+  const forwardedHost = h.get("x-forwarded-host");
+  const requestHost = h.get("host");
+  if (!origin || (!forwardedHost && !requestHost)) throw new Error("BAD_ORIGIN");
+
+  let originUrl: URL;
+  try {
+    originUrl = new URL(origin);
+  } catch {
+    throw new Error("BAD_ORIGIN");
+  }
+
+  if (originUrl.protocol !== "https:" && originUrl.protocol !== "http:") {
+    throw new Error("BAD_ORIGIN");
+  }
+
+  // Vercel may expose the public preview host and the internal request host
+  // separately. Accept only an exact host match against either trusted header.
+  const allowedHosts = [forwardedHost, requestHost]
+    .filter((value): value is string => Boolean(value))
+    .flatMap((value) => value.split(","))
+    .map((value) => value.trim().toLowerCase());
+
+  if (!allowedHosts.includes(originUrl.host.toLowerCase())) {
+    throw new Error("BAD_ORIGIN");
+  }
 }
