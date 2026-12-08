@@ -164,9 +164,21 @@ async function runWorldGeneration() {
     if (await generateEntry.count() !== 1) throw new Error("Не удалось однозначно найти кнопку Generate на странице Worlds");
     await generateEntry.click();
 
-    const hardcore = page.getByLabel(/hardcore/i);
-    if (await hardcore.count() !== 1) throw new Error("Не найден единственный переключатель Hardcore; генерация отменена");
+    // Exaroton UI may be localized (e.g. "Хардкор") and its custom toggle
+    // is not always associated with an accessible label. Prefer the stable
+    // form field name shown by the page (hardcore=true), then fall back to
+    // localized accessible labels. Never click an ambiguous control.
+    let hardcore = page.locator('input[name="hardcore"]');
+    let hardcoreCount = await hardcore.count();
+    if (hardcoreCount !== 1) {
+      hardcore = page.getByLabel(/hardcore|хардкор/i);
+      hardcoreCount = await hardcore.count();
+    }
+    if (hardcoreCount !== 1) {
+      throw new Error(`Не найден единственный переключатель Hardcore (поле hardcore или подпись Hardcore/Хардкор); найдено: ${hardcoreCount}. Генерация отменена.`);
+    }
     if (!(await hardcore.isChecked())) await hardcore.check();
+    if (!(await hardcore.isChecked())) throw new Error("Не удалось подтвердить включённый Hardcore");
 
     const seed = page.getByLabel(/seed/i);
     if (await seed.count() > 1) throw new Error("Найдено несколько полей Seed; генерация отменена");
