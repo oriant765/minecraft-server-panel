@@ -35,7 +35,7 @@ export default function Home() {
   const [worker, setWorker] = useState<WorkerStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [loginBusy, setLoginBusy] = useState(false);
-  const [statusBusy, setStatusBusy] = useState(false);
+  const [statusBusy, setStatusBusy] = useState(false);\n  const [generateBusy, setGenerateBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -88,7 +88,7 @@ export default function Home() {
     }
   }
 
-  const connected = worker?.state === "connected";
+  async function generateWorld() {\n    setGenerateBusy(true);\n    setError("");\n    setMessage("");\n    try {\n      const result = await request<WorkerStatus & { hardcore?: boolean; seed?: string }>("/api/exaroton-browser/generate", { method: "POST" });\n      setWorker(result);\n      setMessage(result.detail || "Генерация завершена");\n    } catch (e) {\n      const reason = e instanceof Error ? e.message : "Не удалось создать мир";\n      setError(reason);\n      await refresh();\n    } finally {\n      setGenerateBusy(false);\n    }\n  }\n\n  const connected = worker?.state === "connected";
   const workerReady = Boolean(worker && !["not_configured"].includes(worker.state || ""));
 
   return (
