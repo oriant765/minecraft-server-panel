@@ -172,14 +172,14 @@ async function runWorldGeneration() {
     if (await generationDialog.count() !== 1 || !(await generationDialog.isVisible())) {
       throw new Error("Не удалось однозначно определить единственное видимое окно генерации; генерация отменена");
     }
-    const dialogText = (await generationDialog.innerText()).replace(/\\s+/g, " ");
-    if (!/\\bhardcore\\s*=\\s*true\\b/i.test(dialogText)) {
+    const dialogText = (await generationDialog.innerText()).replace(/\s+/g, " ");
+    if (!/\bhardcore\s*=\s*true\b/i.test(dialogText)) {
       throw new Error("В окне генерации не подтверждено hardcore=true; генерация отменена");
     }
-    if (!/\\blevel-seed\\s*=\\s*(?=\\s|$)/i.test(dialogText)) {
+    if (!/\blevel-seed\s*=\s*(?=\s|$)/i.test(dialogText)) {
       throw new Error("Seed не пустой или не удалось подтвердить случайный seed; генерация отменена");
     }
-    if (!/\\blevel-type\\s*=\\s*minecraft:normal\\b/i.test(dialogText)) {
+    if (!/\blevel-type\s*=\s*minecraft:normal\b/i.test(dialogText)) {
       throw new Error("Не подтверждён ожидаемый тип мира Minecraft Java; генерация отменена");
     }
     await assertTestServer();
