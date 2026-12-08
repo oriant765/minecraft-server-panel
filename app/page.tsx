@@ -35,6 +35,7 @@ export default function Home() {
   const [worker, setWorker] = useState<WorkerStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [loginBusy, setLoginBusy] = useState(false);
+  const [statusBusy, setStatusBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -43,12 +44,26 @@ export default function Home() {
       const status = await request<WorkerStatus>("/api/exaroton-browser/status");
       setWorker(status);
       setError("");
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось связаться с Playwright Worker");
+      return false;
     } finally {
       setLoading(false);
     }
   }, []);
+
+  async function refreshStatus() {
+    setStatusBusy(true);
+    setMessage("");
+    const ok = await refresh();
+    if (ok) setMessage("Статус Worker успешно обновлён.");
+    finallyStatus();
+  }
+
+  function finallyStatus() {
+    setStatusBusy(false);
+  }
 
   useEffect(() => {
     void refresh();
@@ -105,7 +120,7 @@ export default function Home() {
           <h2>{loading ? "Проверяем…" : workerReady ? "Доступен" : "Нет данных"}</h2>
           <p className="muted">Состояние: <strong>{stateLabels[worker?.state || ""] || worker?.state || "Неизвестно"}</strong></p>
           <p className="hint">{worker?.detail || (error ? "Worker пока не ответил." : "Ожидание ответа обработчика.")}</p>
-          <button className="button secondary full" disabled={loading} onClick={() => void refresh()}>Обновить статус</button>
+          <button className="button secondary full" disabled={loading || statusBusy} onClick={() => void refreshStatus()}>{statusBusy ? "Обновляем…" : "Обновить статус"}</button>
         </article>
 
         <article className="panel">
