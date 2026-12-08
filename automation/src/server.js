@@ -228,6 +228,104 @@ async function runWorldGeneration() {
   }
 }
 
+
+app.post("/inspect-generation-form", authorized, async (_req, res) => {
+  if (generationInProgress || state === "logging_in") {
+    return res.status(409).json({ error: "Другая операция уже выполняется" });
+  }
+  try {
+    if (!page || !browser?.isConnected() || page.isClosed()) await loginToTestServer();
+    await page.goto(TEST_SERVER_URL, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(800);
+    await assertTestServer();
+
+    const worldsLink = page.getByRole("link", { name: /^worlds?$/i });
+    if (await worldsLink.count() !== 1) {
+      throw new Error("Не удалось однозначно найти раздел Worlds тестового сервера");
+    }
+    await worldsLink.click();
+    await page.waitForLoadState("domcontentloaded").catch(() => {});
+    await page.waitForTimeout(500);
+    await assertTestServer();
+
+    const entryButtons = page.getByRole("button", { name: /^generate$/i });
+    const visibleEntries = [];
+    for (let i = 0; i < await entryButtons.count(); i++) {
+      const candidate = entryButtons.nth(i);
+      if (await candidate.isVisible()) visibleEntries.push(candidate);
+    }
+    if (visibleEntries.length !== 1) {
+      throw new Error(`Диагностика остановлена: видимых кнопок открытия Generate найдено ${visibleEntries.length}`);
+    }
+    await visibleEntries[0].click();
+    await page.waitForTimeout(500);
+    await assertTestServer();
+
+    const diagnostic = await page.evaluate(() => {
+      const visible = (el) => {
+        if (!el) return false;
+        const s = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        return s.visibility !== "hidden" && s.display !== "none" && r.width > 0 && r.height > 0;
+      };
+      const fields = [...document.querySelectorAll('input[name="hardcore"], input[id*="hardcore" i], input[type="checkbox"]')]
+        .filter(visible)
+        .map((el) => {
+          const ancestors = [];
+          let node = el;
+          for (let i = 0; node && i < 7; i++, node = node.parentElement) {
+            ancestors.push({
+              tag: node.tagName,
+              id: node.id || null,
+              className: typeof node.className === "string" ? node.className.slice(0, 180) : null,
+              role: node.getAttribute("role"),
+              ariaModal: node.getAttribute("aria-modal"),
+              text: (node.innerText || "").trim().slice(0, 240)
+            });
+          }
+          return {
+            name: el.getAttribute("name"),
+            id: el.id || null,
+            type: el.type,
+            checked: Boolean(el.checked),
+            ariaLabel: el.getAttribute("aria-label"),
+            labels: [...(el.labels || [])].map((x) => (x.innerText || "").trim()).filter(Boolean),
+            ancestors
+          };
+        });
+      const buttons = [...document.querySelectorAll("button")]
+        .filter(visible)
+        .map((el) => ({
+          text: (el.innerText || "").trim().slice(0, 100),
+          ariaLabel: el.getAttribute("aria-label"),
+          type: el.getAttribute("type"),
+          disabled: Boolean(el.disabled),
+          parentTag: el.parentElement?.tagName || null,
+          parentClass: typeof el.parentElement?.className === "string" ? el.parentElement.className.slice(0, 180) : null
+        }))
+        .filter((x) => /generate|cancel|close|хардкор/i.test([x.text, x.ariaLabel].join(" ")));
+      const roots = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"], dialog, form')]
+        .filter(visible)
+        .map((el) => ({
+          tag: el.tagName,
+          role: el.getAttribute("role"),
+          ariaModal: el.getAttribute("aria-modal"),
+          className: typeof el.className === "string" ? el.className.slice(0, 180) : null,
+          text: (el.innerText || "").trim().slice(0, 500)
+        }));
+      return { title: document.title, url: location.href, fields, buttons, roots };
+    });
+    return res.json({ ok: true, serverId: TEST_SERVER_ID, submitted: false, diagnostic });
+  } catch (error) {
+    return res.status(502).json({
+      ok: false,
+      serverId: TEST_SERVER_ID,
+      submitted: false,
+      error: error instanceof Error ? error.message : "Diagnostic failed"
+    });
+  }
+});
+
 app.post("/generate", authorized, (_req, res) => {
   if (generationInProgress || state === "logging_in") return res.status(409).json({ error: "Другая операция уже выполняется" });
   generationInProgress = true;
