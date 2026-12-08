@@ -17,6 +17,8 @@ let page;
 let state = "idle";
 let detail = "Браузер ещё не запускался";
 let lastCheckedAt = null;
+let generationInProgress = false;
+let lastGenerationAt = null;
 
 function authorized(req, res, next) {
   const value = req.get("authorization") || "";
@@ -24,7 +26,7 @@ function authorized(req, res, next) {
   next();
 }
 function publicStatus() {
-  return { state, detail, serverId: TEST_SERVER_ID, lastCheckedAt };
+  return { state, detail, serverId: TEST_SERVER_ID, lastCheckedAt, lastGenerationAt };
 }
 async function closeBrowser() {
   try { await context?.close(); } catch {}
@@ -39,75 +41,168 @@ async function ensureBrowser() {
   page = await context.newPage();
   page.setDefaultTimeout(12000);
 }
+async function loginToTestServer() {
+  if (!USERNAME || !PASSWORD) throw new Error("EXAROTON_USERNAME and EXAROTON_PASSWORD must be configured in Railway variables");
+  await ensureBrowser();
+  await page.goto("https://exaroton.com/", { waitUntil: "domcontentloaded" });
+
+  if (!page.url().includes("login")) {
+    const loginLink = page.getByRole("link", { name: /log ?in|sign ?in|войти/i }).first();
+    if (await loginLink.count()) await loginLink.click();
+  }
+  await page.waitForLoadState("domcontentloaded").catch(() => {});
+  const passwordInput = page.locator('input[type="password"]').first();
+  if (await passwordInput.count()) {
+    await passwordInput.waitFor({ state: "visible", timeout: 20000 });
+    const textInputs = page.locator('input:not([type="hidden"]):not([type="password"])');
+    if (!(await textInputs.count())) throw new Error("Не найдено поле логина Exaroton");
+    await textInputs.first().fill(USERNAME);
+    await passwordInput.fill(PASSWORD);
+    const submit = page.locator('button[type="submit"], input[type="submit"]').first();
+    if (await submit.count()) await submit.click();
+    else await passwordInput.press("Enter");
+    await page.waitForTimeout(2500);
+  }
+
+  const bodyText = (await page.locator("body").innerText().catch(() => "")).slice(0, 5000);
+  if (/captcha|verify you are human|robot check/i.test(bodyText)) {
+    state = "needs_human";
+    detail = "Exaroton запросил CAPTCHA или проверку человека. Автоматизация остановлена.";
+    throw new Error(detail);
+  }
+  if (/two.factor|authenticator|verification code|security code|подтверждени/i.test(bodyText) && !page.url().includes("/servers/")) {
+    state = "needs_human";
+    detail = "Exaroton запросил дополнительное подтверждение входа. Требуется участие пользователя.";
+    throw new Error(detail);
+  }
+
+  await page.goto(TEST_SERVER_URL, { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(1200);
+  if (!page.url().includes(`/servers/${TEST_SERVER_ID}/`)) {
+    throw new Error("Не удалось подтвердить открытие строго тестового сервера");
+  }
+  const serverText = (await page.locator("body").innerText().catch(() => "")).slice(0, 5000);
+  if (/log ?in|sign ?in/i.test(serverText.slice(0, 500))) throw new Error("Сессия Exaroton не авторизована");
+  state = "connected";
+  detail = "Вход подтверждён; открыт только тестовый сервер";
+  lastCheckedAt = new Date().toISOString();
+}
+async function assertTestServer() {
+  if (!page || page.isClosed() || !browser?.isConnected()) throw new Error("Нет активной браузерной сессии. Сначала выполните проверку входа.");
+  const url = new URL(page.url());
+  if (url.hostname !== "exaroton.com" || !url.pathname.startsWith(`/servers/${TEST_SERVER_ID}/`)) {
+    throw new Error("Защитная остановка: текущая страница не принадлежит разрешённому тестовому серверу");
+  }
+}
+async function uniqueButton(name) {
+  const locator = page.getByRole("button", { name, exact: true });
+  const count = await locator.count();
+  if (count !== 1 || !(await locator.isVisible())) throw new Error(`Ожидалась ровно одна доступная кнопка: ${name}`);
+  return locator;
+}
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
 app.get("/status", authorized, (_req, res) => res.json(publicStatus()));
 
 app.post("/login", authorized, async (_req, res) => {
-  if (!USERNAME || !PASSWORD) return res.status(503).json({ error: "EXAROTON_USERNAME and EXAROTON_PASSWORD must be configured in Railway variables" });
-  if (state === "logging_in") return res.status(409).json({ error: "Login is already running" });
-
+  if (state === "logging_in" || generationInProgress) return res.status(409).json({ error: "Другая операция уже выполняется" });
   state = "logging_in";
   detail = "Открываю Exaroton";
   try {
-    await ensureBrowser();
-    await page.goto("https://exaroton.com/", { waitUntil: "domcontentloaded" });
-
-    if (!page.url().includes("login")) {
-      const loginLink = page.getByRole("link", { name: /log ?in|sign ?in|войти/i }).first();
-      if (await loginLink.count()) await loginLink.click();
-    }
-    await page.waitForLoadState("domcontentloaded").catch(() => {});
-
-    const passwordInput = page.locator('input[type="password"]').first();
-    await passwordInput.waitFor({ state: "visible", timeout: 20000 });
-    const textInputs = page.locator('input:not([type="hidden"]):not([type="password"])');
-    const count = await textInputs.count();
-    if (!count) throw new Error("Не найдено поле логина Exaroton");
-    await textInputs.first().fill(USERNAME);
-    await passwordInput.fill(PASSWORD);
-
-    const submit = page.locator('button[type="submit"], input[type="submit"]').first();
-    if (await submit.count()) await submit.click();
-    else await passwordInput.press("Enter");
-
-    await page.waitForTimeout(2500);
-    const currentUrl = page.url();
-    const bodyText = (await page.locator("body").innerText().catch(() => "")).slice(0, 5000);
-    if (/captcha|verify you are human|robot check/i.test(bodyText)) {
-      state = "needs_human";
-      detail = "Exaroton запросил CAPTCHA или проверку человека. Автоматизация остановлена.";
-      return res.status(409).json({ error: detail, ...publicStatus() });
-    }
-    if (/two.factor|authenticator|verification code|security code|подтверждени/i.test(bodyText) && !currentUrl.includes("/servers/")) {
-      state = "needs_human";
-      detail = "Exaroton запросил дополнительное подтверждение входа. Требуется участие пользователя.";
-      return res.status(409).json({ error: detail, ...publicStatus() });
-    }
-
-    await page.goto(TEST_SERVER_URL, { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(1500);
-    const finalUrl = page.url();
-    const finalText = (await page.locator("body").innerText().catch(() => "")).slice(0, 5000);
-    if (!finalUrl.includes(`/servers/${TEST_SERVER_ID}/`) || /log ?in|sign ?in/i.test(finalText.slice(0, 500))) {
-      state = "login_failed";
-      detail = "Не удалось подтвердить вход и доступ к тестовому серверу";
-      return res.status(401).json({ error: detail, ...publicStatus() });
-    }
-
-    state = "connected";
-    detail = "Вход подтверждён; открыт только тестовый сервер";
-    lastCheckedAt = new Date().toISOString();
+    await loginToTestServer();
     return res.json(publicStatus());
   } catch (error) {
-    state = "error";
-    detail = error instanceof Error ? error.message : "Browser automation failed";
-    await closeBrowser();
+    if (state !== "needs_human") {
+      state = "error";
+      detail = error instanceof Error ? error.message : "Browser automation failed";
+      await closeBrowser();
+    }
     return res.status(502).json({ error: detail, ...publicStatus() });
   }
 });
 
+/**
+ * Destructive operation, deliberately scoped to the isolated test server ID.
+ * No confirmation dialog is shown: a direct POST to this protected route
+ * generates a fresh Java Hardcore world and starts the test server.
+ */
+app.post("/generate", authorized, async (_req, res) => {
+  if (generationInProgress || state === "logging_in") return res.status(409).json({ error: "Другая операция уже выполняется" });
+  generationInProgress = true;
+  try {
+    if (!page || !browser?.isConnected() || page.isClosed()) await loginToTestServer();
+    await page.goto(TEST_SERVER_URL, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(1000);
+    await assertTestServer();
+
+    // Do not generate while the server is running; stop it first and verify offline state.
+    const stopButton = page.getByRole("button", { name: /^stop$/i });
+    if (await stopButton.count()) {
+      if (await stopButton.first().isVisible()) {
+        await stopButton.first().click();
+        const confirmStop = page.getByRole("button", { name: /^(stop|yes|confirm)$/i });
+        if (await confirmStop.count() === 1 && await confirmStop.first().isVisible()) await confirmStop.first().click();
+        await page.getByRole("button", { name: /^start$/i }).waitFor({ state: "visible", timeout: 60000 });
+      }
+    }
+    await assertTestServer();
+
+    // Navigate through the server's own Worlds navigation; do not guess another server URL.
+    const worldsLink = page.getByRole("link", { name: /^worlds?$/i });
+    if (await worldsLink.count() !== 1) throw new Error("Не удалось однозначно найти раздел Worlds тестового сервера");
+    await worldsLink.click();
+    await page.waitForLoadState("domcontentloaded").catch(() => {});
+    await page.waitForTimeout(700);
+    await assertTestServer();
+
+    const generateEntry = page.getByRole("button", { name: /^generate$/i });
+    if (await generateEntry.count() !== 1) throw new Error("Не удалось однозначно найти кнопку Generate на странице Worlds");
+    await generateEntry.click();
+
+    const hardcore = page.getByLabel(/hardcore/i);
+    if (await hardcore.count() !== 1) throw new Error("Не найден единственный переключатель Hardcore; генерация отменена");
+    if (!(await hardcore.isChecked())) await hardcore.check();
+
+    const seed = page.getByLabel(/seed/i);
+    if (await seed.count() > 1) throw new Error("Найдено несколько полей Seed; генерация отменена");
+    if (await seed.count() === 1) await seed.fill("");
+
+    if (!(await hardcore.isChecked())) throw new Error("Не удалось подтвердить включённый Hardcore");
+    await assertTestServer();
+
+    const submitGenerate = page.getByRole("button", { name: /^generate$/i });
+    if (await submitGenerate.count() !== 1 || !(await submitGenerate.isVisible())) {
+      throw new Error("Кнопка подтверждения Generate неоднозначна; генерация отменена");
+    }
+    await submitGenerate.click();
+    await page.waitForTimeout(1500);
+    await assertTestServer();
+
+    // Exaroton applies the queued world on the next server start.
+    const startButton = page.getByRole("button", { name: /^start$/i });
+    if (await startButton.count() !== 1 || !(await startButton.isVisible())) {
+      throw new Error("Новый мир поставлен в очередь, но безопасно подтвердить кнопку Start не удалось. Сервер оставлен без запуска.");
+    }
+    await startButton.click();
+    const stopAfterStart = page.getByRole("button", { name: /^stop$/i });
+    await stopAfterStart.waitFor({ state: "visible", timeout: 90000 });
+
+    state = "connected";
+    detail = "Новый мир Java Hardcore создан; тестовый сервер запущен";
+    lastGenerationAt = new Date().toISOString();
+    lastCheckedAt = lastGenerationAt;
+    return res.json({ ...publicStatus(), hardcore: true, seed: "random" });
+  } catch (error) {
+    state = state === "needs_human" ? state : "generation_failed";
+    detail = error instanceof Error ? error.message : "World generation failed";
+    return res.status(502).json({ error: detail, ...publicStatus() });
+  } finally {
+    generationInProgress = false;
+  }
+});
+
 app.post("/logout", authorized, async (_req, res) => {
+  if (generationInProgress) return res.status(409).json({ error: "Нельзя закрыть браузер во время генерации мира" });
   await closeBrowser();
   state = "idle";
   detail = "Браузерная сессия закрыта";
