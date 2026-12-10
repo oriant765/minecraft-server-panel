@@ -218,6 +218,8 @@ async function runWorldGeneration() {
     log(submittedGeneration ? `Операция остановлена после отправки Generate. Мир мог быть изменён; автоматический повтор запрещён. Причина: ${reason}` : `Генерация отменена до отправки Generate: ${reason}`, "error");
   } finally {
     generationInProgress = false;
+    await closeBrowser();
+    log("Браузерная сессия закрыта. Worker готов перейти в режим сна после простоя");
   }
 }
 
