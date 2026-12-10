@@ -21,7 +21,7 @@ export default function Home() {
   const [backups, setBackups] = useState<Backup[]>([]);
   const [backupRunning, setBackupRunning] = useState(false);
   const [selectedBackup, setSelectedBackup] = useState("");
-  const [logs, setLogs] = useState("Консоль загружается…");
+  const [logs, setLogs] = useState("");
   const [command, setCommand] = useState("");
   const [busy, setBusy] = useState(false);
   const [generationBusy, setGenerationBusy] = useState(false);
@@ -38,20 +38,23 @@ export default function Home() {
     }
   }, []);
 
-  const refresh = useCallback(async () => {
-    const results = await Promise.allSettled([request<{server: Server}>("/api/server"), request<{items: Backup[]; running: boolean}>("/api/backups"), request<{content: string}>("/api/console")]);
+  const refresh = useCallback(async (includeConsole = true) => {
+    const results = await Promise.allSettled([
+      request<{server: Server}>("/api/server"),
+      request<{items: Backup[]; running: boolean}>("/api/backups"),
+      includeConsole ? request<{content: string}>("/api/console") : Promise.resolve({ content: "" })
+    ]);
     if (results[0].status === "fulfilled") setServer(results[0].value.server);
     else setError(results[0].reason instanceof Error ? results[0].reason.message : "Не удалось получить статус сервера");
     if (results[1].status === "fulfilled") { setBackups(results[1].value.items ?? []); setBackupRunning(Boolean(results[1].value.running)); }
-    if (results[2].status === "fulfilled") setLogs(results[2].value.content || "Нет вывода консоли.");
-    await refreshWorker();
-  }, [refreshWorker]);
+    if (includeConsole && results[2].status === "fulfilled") setLogs(results[2].value.content || "Нет вывода консоли.");
+  }, []);
 
-  useEffect(() => { void refresh(); const timer = window.setInterval(() => { void refresh(); }, 12000); return () => window.clearInterval(timer); }, [refresh]);
   useEffect(() => {
-    const timer = window.setInterval(() => { void refreshWorker(); }, 2000);
+    void refresh(false);
+    const timer = window.setInterval(() => { void refresh(true); }, 12000);
     return () => window.clearInterval(timer);
-  }, [refreshWorker]);
+  }, [refresh]);
 
   async function perform(action: string, body: Record<string, unknown> = {}) {
     setBusy(true); setError(""); setMessage("");
@@ -84,6 +87,12 @@ export default function Home() {
   const online = server?.status === 1;
   const workerRunning = Boolean(worker?.generationInProgress || worker?.state === "generating" || generationBusy);
   const workerEvents = worker?.events ?? [];
+
+  useEffect(() => {
+    if (!workerRunning) return;
+    const timer = window.setInterval(() => { void refreshWorker(); }, 2000);
+    return () => window.clearInterval(timer);
+  }, [workerRunning, refreshWorker]);
   return <main className="shell">
     <header className="topbar">
       <div><p className="eyebrow">EXAROTON CONTROL</p><h1>Minecraft Server</h1><p className="muted">oda67001.exaroton.me</p></div>
