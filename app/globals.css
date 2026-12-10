@@ -18,3 +18,14 @@ h1{font-size:clamp(28px,5vw,40px);margin:5px 0}h2{font-size:20px;margin:5px 0 12
 .notice{color:#8ce0b4;background:#112c27;border:1px solid #285442;border-radius:10px;padding:12px 15px;font-size:13px}
 .error{color:#ffadb5;background:#351b25;border:1px solid #67323d;border-radius:10px;padding:12px 15px;font-size:13px}
 @media(max-width:680px){.header-actions{align-items:flex-end;flex-direction:column}.status{white-space:nowrap}}
+
+.worker-head{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);margin-top:20px;padding-top:16px}
+.worker-pulse{width:9px;height:9px;border-radius:50%;background:#738096}
+.worker-pulse.active{background:#e8b65b;box-shadow:0 0 0 5px #e8b65b22;animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+.worker-log{display:flex;flex-direction:column;gap:8px;max-height:260px;overflow:auto;background:#080d17;border:1px solid #202c40;border-radius:12px;padding:12px;margin-top:12px}
+.worker-log-line{display:grid;grid-template-columns:78px minmax(0,1fr);gap:10px;font:12px/1.55 monospace;color:#c5d0e3}
+.worker-log-line time{color:#71829f}
+.worker-log-line.warning{color:#f2c77f}
+.worker-log-line.error{color:#ff9da7}
+.worker-log-line.success{color:#8ce0b4}
